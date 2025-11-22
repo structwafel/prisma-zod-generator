@@ -282,13 +282,16 @@ describe('Naming Customization (experimental)', () => {
         .filter((f) => f.endsWith('-input.ts'));
       expect(inputFiles.length).toBeGreaterThan(0);
 
-      // Check one specific input file
-      const inputFile = inputFiles.find((f) => f.includes('user'));
-      if (inputFile) {
-        const content = readFileSync(join(objectsDir, inputFile), 'utf-8');
-        // Should have custom export name pattern applied
-        expect(content).toMatch(/export const User\w+ObjectSchema/);
-      }
+      // Check the first input file
+      const inputFile = inputFiles[0];
+      expect(inputFile).toBeDefined();
+      const content = readFileSync(join(objectsDir, inputFile), 'utf-8');
+      // Should have custom export name pattern applied (without ObjectSchema suffix)
+      // Pattern is {Model}{InputType}, which after deduplication gives us the InputType name as-is
+      // Should NOT have ObjectSchema suffix (the old default was {Model}{InputType}ObjectSchema)
+      expect(content).not.toMatch(/export const \w+ObjectSchema:/);
+      // Should have just the Input type name (or Input-based name)
+      expect(content).toMatch(/export const \w+/);
     } finally {
       await env.cleanup();
     }

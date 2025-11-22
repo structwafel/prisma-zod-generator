@@ -2383,9 +2383,10 @@ export default class Transformer {
       }
       if (isSelfReference) {
         // v3 and auto (legacy) use z.lazy
+        const schemaName = this.getObjectSchemaExportName();
         return inputsLength === 1
-          ? `  ${field.name}: z.lazy(() => ${this.name}ObjectSchema)${arr}${opt}`
-          : `z.lazy(() => ${this.name}ObjectSchema)${arr}${opt}`;
+          ? `  ${field.name}: z.lazy(() => ${schemaName})${arr}${opt}`
+          : `z.lazy(() => ${schemaName})${arr}${opt}`;
       }
       return inputsLength === 1
         ? `  ${field.name}: z.lazy(() => ${schema})${arr}${opt}`
@@ -2419,8 +2420,9 @@ export default class Transformer {
     const objectSchemaBody = this.addFinalWrappers({ zodStringFields: finalFields });
 
     // Check if schema has self-references (needs explicit return type to avoid TS7023)
+    const schemaExportName = this.getObjectSchemaExportName();
     const needsReturnType = finalFields.some((field) =>
-      field.includes(`z.lazy(() => ${this.name}ObjectSchema)`),
+      field.includes(`z.lazy(() => ${schemaExportName})`),
     );
 
     // Apply GitHub issue 214 fix: use schema constant pattern for better type inference
@@ -2436,7 +2438,7 @@ export default class Transformer {
     }
     // Add optional sanity-check block for Zod-only schemas when self recursion exists
     const hasSelfRecursion = finalFields.some((l) =>
-      l.includes(`z.lazy(() => ${this.name}ObjectSchema)`),
+      l.includes(`z.lazy(() => ${schemaExportName})`),
     );
     if (Transformer.exportZodSchemas && hasSelfRecursion) {
       const sanity = this.generateZodOnlySanityCheck(finalFields);
@@ -2529,7 +2531,10 @@ const isValidDecimalInput = (
     return `${baseImports}${jsonImport}${decimalImport}${objectSchema}`;
   }
 
-  generateExportObjectSchemaStatement(schema: string) {
+  /**
+   * Get the export schema name for an input object, respecting custom naming configuration
+   */
+  getObjectSchemaExportName(): string {
     let name = this.name;
     let exportName = this.name;
     if (Transformer.provider === 'mongodb') {
@@ -2554,7 +2559,47 @@ const isValidDecimalInput = (
           inputType,
         );
         if (customExportName) {
-          // Remove schema suffixes from the export variable name; keep Prisma binding independent.
+          return customExportName;
+        }
+      }
+    } catch {
+      // Fallback to default naming if there's an error
+    }
+
+    return `${exportName}ObjectSchema`;
+  }
+
+  generateExportObjectSchemaStatement(schema: string) {
+    let name = this.name;
+    let exportName = this.name;
+    if (Transformer.provider === 'mongodb') {
+      if (isMongodbRawOp(name)) {
+        name = Transformer.rawOpsMap[name];
+        exportName = name.replace('Args', '');
+      }
+    }
+
+    // Use input naming configuration if available
+    let useCustomExportName = false;
+    let customFullExportName = '';
+    try {
+      const config = Transformer.getGeneratorConfig();
+      const inputNamingConfig = config?.naming?.input;
+      if (inputNamingConfig?.exportNamePattern) {
+        const modelName = Transformer.extractModelNameFromContext(this.name);
+        const inputType = this.name;
+
+        const customExportName = generateExportName(
+          inputNamingConfig.exportNamePattern,
+          modelName || inputType,
+          undefined,
+          inputType,
+        );
+        if (customExportName) {
+          // Use the custom export name as-is without modifications
+          customFullExportName = customExportName;
+          useCustomExportName = true;
+          // For backward compatibility with Prisma type bindings, still need base name
           exportName = customExportName.replace(/ObjectSchema$|Schema$/, '');
         }
       }
@@ -2562,10 +2607,13 @@ const isValidDecimalInput = (
       // Fallback to default naming if there's an error
     }
     // Build dual exports: a typed Prisma-bound schema and a pure Zod schema
-    // Always export the typed name as `${exportName}ObjectSchema` for compatibility
+    // Use custom export name if configured, otherwise default to `${exportName}ObjectSchema` for compatibility
     const lines: string[] = [];
 
     const supportsPrismaType = !name.endsWith('Args');
+
+    // Determine the final export name to use
+    const finalExportName = useCustomExportName ? customFullExportName : `${exportName}ObjectSchema`;
 
     if (Transformer.exportTypedSchemas) {
       if (supportsPrismaType) {
@@ -2599,26 +2647,28 @@ const isValidDecimalInput = (
         }
         if (prismaType) {
           lines.push(
-            `export const ${exportName}ObjectSchema: z.ZodType<${prismaType}> = ${schema} as unknown as z.ZodType<${prismaType}>;`,
+            `export const ${finalExportName}: z.ZodType<${prismaType}> = ${schema} as unknown as z.ZodType<${prismaType}>;`,
           );
         } else {
           // Fallback to untyped if we cannot resolve a safe Prisma type
-          lines.push(`export const ${exportName}ObjectSchema = ${schema};`);
+          lines.push(`export const ${finalExportName} = ${schema};`);
         }
       } else {
         // Args-like types may not exist on Prisma namespace; export untyped for compatibility
-        lines.push(`export const ${exportName}ObjectSchema = ${schema};`);
+        lines.push(`export const ${finalExportName} = ${schema};`);
       }
     }
 
     if (Transformer.exportZodSchemas) {
-      const zodName = `${exportName}Object${Transformer.zodSchemaSuffix}`;
+      const zodName = useCustomExportName
+        ? `${exportName}Object${Transformer.zodSchemaSuffix}`
+        : `${exportName}Object${Transformer.zodSchemaSuffix}`;
       lines.push(`export const ${zodName} = ${schema};`);
     }
 
     // Fallback: if neither flag produced output, emit a basic (untyped) export
     if (lines.length === 0) {
-      lines.push(`export const ${exportName}ObjectSchema = ${schema};`);
+      lines.push(`export const ${finalExportName} = ${schema};`);
     }
 
     return lines.join('\n');

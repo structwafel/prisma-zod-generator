@@ -2613,7 +2613,9 @@ const isValidDecimalInput = (
     const supportsPrismaType = !name.endsWith('Args');
 
     // Determine the final export name to use
-    const finalExportName = useCustomExportName ? customFullExportName : `${exportName}ObjectSchema`;
+    const finalExportName = useCustomExportName
+      ? customFullExportName
+      : `${exportName}ObjectSchema`;
 
     if (Transformer.exportTypedSchemas) {
       if (supportsPrismaType) {

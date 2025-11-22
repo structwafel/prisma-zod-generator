@@ -1,0 +1,1 @@
+{"version":3,"file":"prismaImport.js","sourceRoot":"","sources":["../../src/utils/prismaImport.ts"],"names":[],"mappings":";;;;;AAGA,4DAGC;AAND,gDAAwB;AACxB,iEAAyC;AAEzC,SAAgB,wBAAwB,CAAC,SAAiB;IACxD,MAAM,WAAW,GAAG,cAAI,CAAC,OAAO,CAAC,SAAS,CAAC,CAAC;IAC5C,OAAO,qBAAW,CAAC,uBAAuB,CAAC,WAAW,CAAC,CAAC;AAC1D,CAAC"}
